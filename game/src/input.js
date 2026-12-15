@@ -1,57 +1,47 @@
-// Mouse, touch, and keyboard input for Spot the Difference.
-// Click/tap on differences, keyboard for level select and restart.
+// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
+// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
+// frames is never lost and never counted twice.
 
-export const ACTION_CLICK = 1;
-export const ACTION_RESTART = 2;
-export const ACTION_LEVEL_UP = 4;
-export const ACTION_LEVEL_DOWN = 8;
+export const ACTION_CONFIRM = 1;
+export const ACTION_PAUSE = 2;
 
-export function createInput(canvas) {
-  let clickX = 0;
-  let clickY = 0;
-  let hasClick = false;
+const LEFT = new Set(['ArrowLeft', 'KeyA']);
+const RIGHT = new Set(['ArrowRight', 'KeyD']);
+const CONFIRM = new Set(['Space', 'Enter']);
+const PAUSE = new Set(['KeyP', 'Escape']);
+
+export function createInput(target) {
+  let left = false;
+  let right = false;
   let actions = 0;
 
-  function getCanvasPos(event) {
-    const rect = canvas.getBoundingClientRect();
-    const clientX = event.clientX ?? event.touches?.[0]?.clientX ?? 0;
-    const clientY = event.clientY ?? event.touches?.[0]?.clientY ?? 0;
-    return {
-      x: (clientX - rect.left) * (canvas.width / rect.width),
-      y: (clientY - rect.top) * (canvas.height / rect.height),
-    };
-  }
-
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 && event.type !== 'touchstart') return;
-    const pos = getCanvasPos(event);
-    clickX = pos.x;
-    clickY = pos.y;
-    hasClick = true;
-    event.preventDefault();
-  });
-
   window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyR' && !event.repeat) actions |= ACTION_RESTART;
-    else if (event.code === 'ArrowUp' && !event.repeat) actions |= ACTION_LEVEL_UP;
-    else if (event.code === 'ArrowDown' && !event.repeat) actions |= ACTION_LEVEL_DOWN;
-    else if (event.code === 'Digit1' && !event.repeat) actions |= (ACTION_LEVEL_UP | ACTION_LEVEL_DOWN); // hack for level 1
-    else if (event.code === 'Digit2' && !event.repeat) actions |= ACTION_LEVEL_UP; // level 2
-    else if (event.code === 'Digit3' && !event.repeat) actions |= (ACTION_LEVEL_UP | ACTION_LEVEL_UP); // level 3
-    else return;
+    if (LEFT.has(event.code)) left = true;
+    else if (RIGHT.has(event.code)) right = true;
+    else if (CONFIRM.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_CONFIRM;
+    } else if (PAUSE.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PAUSE;
+    } else return;
     event.preventDefault();
   });
-
+  window.addEventListener('keyup', (event) => {
+    if (LEFT.has(event.code)) left = false;
+    else if (RIGHT.has(event.code)) right = false;
+  });
+  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
   window.addEventListener('blur', () => {
-    hasClick = false;
+    left = false;
+    right = false;
+  });
+  target.addEventListener('pointerdown', () => {
+    actions |= ACTION_CONFIRM;
   });
 
   return {
-    /** Returns {x, y} of the last click/tap, or null if none since last takeClick(). */
-    takeClick() {
-      if (!hasClick) return null;
-      hasClick = false;
-      return { x: clickX, y: clickY };
+    /** -1 for left, 1 for right, 0 for neither or both. */
+    direction() {
+      return (right ? 1 : 0) - (left ? 1 : 0);
     },
     /** The one-shot presses since the last call, as ACTION_* flags. */
     takeActions() {

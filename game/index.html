@@ -3,15 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spot the Difference</title>
+<title>Spot the Difference: Lost Relics</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1115; font-family: system-ui, sans-serif; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  canvas { display: block; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f14; font-family: system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; touch-action: none; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1.5rem; background: rgba(15,18,24,0.95); border-bottom: 1px solid #2a2f3a; z-index: 10; }
+  h1 { margin: 0; font-size: 1.1rem; font-weight: 600; color: #e8eaf0; letter-spacing: 0.02em; }
+  .hud { display: flex; gap: 1.5rem; align-items: center; }
+  .hud-item { display: flex; align-items: center; gap: 0.4rem; color: #a8adb8; font-size: 0.85rem; }
+  .hud-value { color: #e8eaf0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .hud-value.warning { color: #ff6b4a; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 2vw; padding: 1rem; }
+  .panel { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+  .panel-label { color: #6a6f7a; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; }
+  canvas { display: block; border-radius: 4px; box-shadow: 0 0 0 1px #2a2f3a, 0 8px 32px rgba(0,0,0,0.4); background: #141820; }
+  .found-marker { position: absolute; width: 24px; height: 24px; pointer-events: none; transform: translate(-50%, -50%); animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  @keyframes popIn { 0% { transform: translate(-50%, -50%) scale(0); opacity: 0; } 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+  .found-marker svg { width: 24px; height: 24px; }
+  .hint-btn { padding: 0.5rem 1rem; border: 1px solid #3a3f4a; border-radius: 4px; background: #1a1f2a; color: #a8adb8; font-size: 0.8rem; cursor: pointer; transition: all 0.15s; }
+  .hint-btn:hover:not(:disabled) { border-color: #5a6f8a; background: #2a3040; color: #e8eaf0; }
+  .hint-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .hint-btn .cooldown { color: #ffaa44; }
+  .level-complete { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .level-complete.visible { opacity: 1; pointer-events: auto; }
+  .level-complete h2 { margin: 0; font-size: 2rem; color: #4ade80; }
+  .level-complete p { margin: 0; color: #a8adb8; }
+  .level-complete .btn { padding: 0.75rem 2rem; border: none; border-radius: 4px; background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; font-size: 1rem; font-weight: 600; cursor: pointer; transition: transform 0.1s; }
+  .level-complete .btn:active { transform: scale(0.98); }
+  .game-over { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .game-over.visible { opacity: 1; pointer-events: auto; }
+  .game-over h2 { margin: 0; font-size: 2.5rem; color: #ff6b4a; }
+  .game-over .stats { display: flex; gap: 2rem; color: #a8adb8; font-size: 1.1rem; }
+  .game-over .stat-value { color: #e8eaf0; font-weight: 600; }
+  @media (max-width: 900px) {
+    main { flex-direction: column; gap: 1rem; padding: 0.5rem; }
+    canvas { max-width: 95vw; height: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .found-marker, .level-complete, .game-over { animation: none; transition: none; }
+  }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Spot the Difference: click or tap the differences between the two images"></canvas>
+<div id="game">
+  <header>
+    <h1>Lost Relics</h1>
+    <div class="hud">
+      <div class="hud-item">Level: <span class="hud-value" id="levelDisplay">1</span></div>
+      <div class="hud-item">Found: <span class="hud-value" id="foundDisplay">0</span> / <span class="hud-value" id="totalDisplay">0</span></div>
+      <div class="hud-item">Time: <span class="hud-value" id="timeDisplay">00:00</span></div>
+      <div class="hud-item">Score: <span class="hud-value" id="scoreDisplay">0</span></div>
+    </div>
+  </header>
+  <main>
+    <div class="panel">
+      <span class="panel-label">Original</span>
+      <canvas id="canvasLeft" width="512" height="512" aria-label="Original scene"></canvas>
+    </div>
+    <div class="panel">
+      <span class="panel-label">Altered</span>
+      <canvas id="canvasRight" width="512" height="512" aria-label="Altered scene with differences"></canvas>
+    </div>
+  </main>
+  <div class="hud" style="padding: 0 1.5rem 1rem; justify-content: center;">
+    <button class="hint-btn" id="hintBtn" aria-label="Reveal a difference">Hint <span class="cooldown" id="hintCooldown"></span></button>
+  </div>
+  <div class="level-complete" id="levelComplete" role="dialog" aria-modal="true" aria-labelledby="levelCompleteTitle">
+    <h2 id="levelCompleteTitle">Level Complete!</h2>
+    <p>Time bonus: <span id="timeBonus">+0</span> | Find bonus: <span id="findBonus">+0</span></p>
+    <button class="btn" id="nextLevelBtn">Next Level</button>
+  </div>
+  <div class="game-over" id="gameOver" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
+    <h2 id="gameOverTitle">Expedition Complete</h2>
+    <div class="stats">
+      <div>Final Score: <span class="stat-value" id="finalScore">0</span></div>
+      <div>Total Time: <span class="stat-value" id="totalTime">00:00</span></div>
+      <div>Differences Found: <span class="stat-value" id="totalFound">0</span></div>
+    </div>
+    <button class="btn" id="restartBtn">New Expedition</button>
+  </div>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

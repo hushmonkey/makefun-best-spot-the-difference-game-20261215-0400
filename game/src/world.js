@@ -1,243 +1,124 @@
-// Spot the Difference - World/State
-// Generates procedural scenes with differences, handles game logic.
+// The game's rules and state, with no drawing and no browser in it: the player's paddle, the
+// pool of falling blocks and coins, spawning, collisions, score, lives and level. step() advances
+// one fixed step and returns what happened as bit flags, so the caller can react without the
+// world knowing about screens or sound. Nothing here allocates after createWorld returns.
+import { BLOCK, COIN, FIELD, LEVEL, LIVES, PLAYER, POOL_SIZE } from './config.js';
 
-import { IMG_W, IMG_H, IMG_X_LEFT, IMG_X_RIGHT, IMG_Y, MARKER_R, LEVELS, PALETTE } from './config.js';
-import { createRandom } from './random.js';
+export const KIND_BLOCK = 0;
+export const KIND_COIN = 1;
 
-export const EVENT_FOUND = 1;
-export const EVENT_LEVEL_COMPLETE = 2;
-export const EVENT_WRONG_CLICK = 4;
+export const EVENT_HIT = 1;
+export const EVENT_COIN = 2;
+export const EVENT_OVER = 4;
 
-const SHAPES = ['circle', 'rect', 'triangle', 'cross', 'star', 'diamond'];
-const COLORS = [
-  '#e5534b', '#f2c94c', '#4fc3f7', '#a5d6a7', '#ce93d8',
-  '#ffab91', '#b39ddb', '#80deea', '#ffcc80', '#bcbddc',
-];
-
-function lerp(a, b, t) { return a + (b - a) * t; }
-
-function drawShape(ctx, shape, x, y, size, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  switch (shape) {
-    case 'circle':
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      break;
-    case 'rect':
-      ctx.rect(x - size, y - size, size * 2, size * 2);
-      break;
-    case 'triangle':
-      ctx.moveTo(x, y - size);
-      ctx.lineTo(x + size * 0.866, y + size * 0.5);
-      ctx.lineTo(x - size * 0.866, y + size * 0.5);
-      break;
-    case 'cross':
-      ctx.moveTo(x - size, y - size);
-      ctx.lineTo(x + size, y + size);
-      ctx.moveTo(x + size, y - size);
-      ctx.lineTo(x - size, y + size);
-      ctx.lineWidth = size * 0.3;
-      ctx.strokeStyle = color;
-      ctx.stroke();
-      return;
-    case 'star':
-      for (let i = 0; i < 5; i++) {
-        const angle = (i * 4 * Math.PI) / 5 - Math.PI / 2;
-        const r = i % 2 === 0 ? size : size * 0.4;
-        ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
-      }
-      ctx.closePath();
-      break;
-    case 'diamond':
-      ctx.moveTo(x, y - size);
-      ctx.lineTo(x + size, y);
-      ctx.lineTo(x, y + size);
-      ctx.lineTo(x - size, y);
-      break;
-  }
-  ctx.fill();
-}
-
-function generateScene(random, level, baseSeed) {
-  const { diffCount, bgComplexity, elementCount } = level;
-  const seed = baseSeed + level.seedOffset;
-
-  // Background pattern elements (same on both sides mostly)
-  const bgElements = [];
-  for (let i = 0; i < Math.floor(elementCount * bgComplexity); i++) {
-    const x = 20 + random() * (IMG_W - 40);
-    const y = 20 + random() * (IMG_H - 40);
-    const size = 8 + random() * 20;
-    const shape = SHAPES[Math.floor(random() * SHAPES.length)];
-    const color = COLORS[Math.floor(random() * COLORS.length)];
-    const rotation = random() * Math.PI * 2;
-    const alpha = 0.15 + random() * 0.25;
-    bgElements.push({ x, y, size, shape, color, rotation, alpha });
-  }
-
-  // Foreground elements (these can have differences)
-  const fgElements = [];
-  for (let i = 0; i < elementCount; i++) {
-    const x = 30 + random() * (IMG_W - 60);
-    const y = 30 + random() * (IMG_H - 60);
-    const size = 12 + random() * 28;
-    const shape = SHAPES[Math.floor(random() * SHAPES.length)];
-    const color = COLORS[Math.floor(random() * COLORS.length)];
-    const rotation = random() * Math.PI * 2;
-    fgElements.push({ x, y, size, shape, color, rotation });
-  }
-
-  // Generate differences: pick some foreground elements to modify on the right image
-  const diffIndices = [];
-  const availableIndices = fgElements.map((_, i) => i);
-  for (let i = availableIndices.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [availableIndices[i], availableIndices[j]] = [availableIndices[j], availableIndices[i]];
-  }
-  const chosen = availableIndices.slice(0, diffCount);
-
-  const differences = [];
-  for (const idx of chosen) {
-    const orig = fgElements[idx];
-    const diffType = Math.floor(random() * 4); // 0=color, 1=shape, 2=size, 3=position
-    const modified = { ...orig };
-    switch (diffType) {
-      case 0: // color change
-        modified.color = COLORS[Math.floor(random() * COLORS.length)];
-        while (modified.color === orig.color) {
-          modified.color = COLORS[Math.floor(random() * COLORS.length)];
-        }
-        break;
-      case 1: // shape change
-        modified.shape = SHAPES[Math.floor(random() * SHAPES.length)];
-        while (modified.shape === orig.shape) {
-          modified.shape = SHAPES[Math.floor(random() * SHAPES.length)];
-        }
-        break;
-      case 2: // size change
-        modified.size = Math.max(8, Math.min(48, orig.size + (random() - 0.5) * 20));
-        break;
-      case 3: // position shift
-        modified.x = Math.max(30, Math.min(IMG_W - 30, orig.x + (random() - 0.5) * 60));
-        modified.y = Math.max(30, Math.min(IMG_H - 30, orig.y + (random() - 0.5) * 60));
-        break;
-    }
-    differences.push({ index: idx, original: orig, modified: modified, type: diffType, found: false });
-  }
-
-  return { bgElements, fgElements, differences, seed };
+function overlaps(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 export function createWorld(random) {
-  let currentLevel = 0;
-  let scene = generateScene(random, LEVELS[currentLevel], 0);
-  let foundCount = 0;
-  let wrongClicks = 0;
-  let pulseTime = 0;
+  const player = { x: 0, y: FIELD.groundY - PLAYER.height, width: PLAYER.width, height: PLAYER.height, invulnerable: 0 };
+  const items = [];
+  for (let index = 0; index < POOL_SIZE; index += 1) {
+    items.push({ active: false, kind: KIND_BLOCK, x: 0, y: 0, width: 0, height: 0, speed: 0 });
+  }
+  const state = { player, items, score: 0, lives: LIVES, level: 1, elapsed: 0, blockTimer: 0, coinTimer: 0 };
 
-  const state = {
-    level: currentLevel,
-    scene,
-    foundCount,
-    totalDiffs: scene.differences.length,
-    wrongClicks,
-    gameOver: false,
-    showLevelSelect: true,
-    pulseTime: 0,
-  };
-
-  function reset(level = 0) {
-    currentLevel = level;
-    scene = generateScene(random, LEVELS[currentLevel], 0);
-    foundCount = 0;
-    wrongClicks = 0;
-    pulseTime = 0;
-    state.level = currentLevel;
-    state.scene = scene;
-    state.foundCount = 0;
-    state.totalDiffs = scene.differences.length;
-    state.wrongClicks = 0;
-    state.gameOver = false;
-    state.showLevelSelect = false;
-    state.pulseTime = 0;
+  function reset() {
+    player.x = (FIELD.width - player.width) / 2;
+    player.invulnerable = 0;
+    for (const item of items) item.active = false;
+    state.score = 0;
+    state.lives = LIVES;
+    state.level = 1;
+    state.elapsed = 0;
+    state.blockTimer = BLOCK.interval;
+    state.coinTimer = COIN.interval;
   }
 
-  function checkClick(canvasX, canvasY) {
-    if (state.gameOver) return { event: 0 };
+  function freeItem() {
+    for (let index = 0; index < items.length; index += 1) if (!items[index].active) return items[index];
+    return null;
+  }
 
-    // Convert canvas coordinates to image coordinates (left image)
-    const relX = canvasX - IMG_X_LEFT;
-    const relY = canvasY - IMG_Y;
+  function spawnBlock() {
+    const item = freeItem();
+    if (item === null) return;
+    item.active = true;
+    item.kind = KIND_BLOCK;
+    item.width = BLOCK.minWidth + random() * (BLOCK.maxWidth - BLOCK.minWidth);
+    item.height = BLOCK.height;
+    item.x = random() * (FIELD.width - item.width);
+    item.y = -item.height;
+    item.speed = BLOCK.speed + BLOCK.speedPerLevel * (state.level - 1) + random() * BLOCK.speedJitter;
+  }
 
-    // Also check right image
-    const relXRight = canvasX - IMG_X_RIGHT;
-    const relYRight = canvasY - IMG_Y;
+  function spawnCoin() {
+    const item = freeItem();
+    if (item === null) return;
+    item.active = true;
+    item.kind = KIND_COIN;
+    item.width = COIN.size;
+    item.height = COIN.size;
+    item.x = random() * (FIELD.width - item.width);
+    item.y = -item.height;
+    item.speed = COIN.speed + COIN.speedPerLevel * (state.level - 1);
+  }
 
-    let hitDiff = -1;
-    let hitSide = 'left';
+  function blockInterval() {
+    return Math.max(BLOCK.minInterval, BLOCK.interval * BLOCK.intervalScale ** (state.level - 1));
+  }
 
-    // Check if click is within left image bounds
-    const inLeft = relX >= 0 && relX <= IMG_W && relY >= 0 && relY <= IMG_H;
-    const inRight = relXRight >= 0 && relXRight <= IMG_W && relYRight >= 0 && relYRight <= IMG_H;
+  /**
+   * One fixed step. `direction` is -1, 0 or 1 (left, still, right). With `harmless` set (the title
+   * screen's backdrop) things fall but nothing touches the player and nothing scores.
+   */
+  function step(dt, direction, harmless) {
+    let events = 0;
+    state.elapsed += dt;
+    state.level = Math.min(LEVEL.max, 1 + Math.floor(state.elapsed / LEVEL.seconds));
 
-    if (!inLeft && !inRight) return { event: 0 };
+    player.x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * dt));
+    if (player.invulnerable > 0) player.invulnerable = Math.max(0, player.invulnerable - dt);
 
-    // Check each unfound difference
-    for (let i = 0; i < scene.differences.length; i++) {
-      const diff = scene.differences[i];
-      if (diff.found) continue;
-
-      const elem = inLeft ? scene.fgElements[diff.index] : diff.modified;
-      const checkX = inLeft ? relX : relXRight;
-      const checkY = relY; // same Y for both
-
-      const dx = checkX - elem.x;
-      const dy = checkY - elem.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-
-      // Hit detection: within element size + marker radius
-      const hitRadius = Math.max(elem.size, MARKER_R) * 1.2;
-      if (dist <= hitRadius) {
-        hitDiff = i;
-        hitSide = inLeft ? 'left' : 'right';
-        break;
-      }
+    state.blockTimer -= dt;
+    if (state.blockTimer <= 0) {
+      spawnBlock();
+      state.blockTimer += blockInterval();
+    }
+    state.coinTimer -= dt;
+    if (state.coinTimer <= 0) {
+      spawnCoin();
+      state.coinTimer += COIN.interval + random() * COIN.intervalJitter;
     }
 
-    if (hitDiff >= 0) {
-      const diff = scene.differences[hitDiff];
-      if (!diff.found) {
-        diff.found = true;
-        foundCount++;
-        state.foundCount = foundCount;
-        if (foundCount >= scene.differences.length) {
-          state.gameOver = true;
-          return { event: EVENT_FOUND | EVENT_LEVEL_COMPLETE };
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item.active) continue;
+      item.y += item.speed * dt;
+      if (item.y > FIELD.groundY) {
+        item.active = false;
+        if (item.kind === KIND_BLOCK && !harmless) state.score += BLOCK.dodgePoints;
+        continue;
+      }
+      if (harmless || !overlaps(item, player)) continue;
+      if (item.kind === KIND_COIN) {
+        item.active = false;
+        state.score += COIN.points;
+        events |= EVENT_COIN;
+      } else if (player.invulnerable === 0) {
+        item.active = false;
+        state.lives -= 1;
+        player.invulnerable = PLAYER.invulnerable;
+        events |= EVENT_HIT;
+        if (state.lives === 0) {
+          events |= EVENT_OVER;
+          break;
         }
-        return { event: EVENT_FOUND, diffIndex: hitDiff };
       }
-    } else {
-      wrongClicks++;
-      state.wrongClicks = wrongClicks;
-      return { event: EVENT_WRONG_CLICK };
     }
-
-    return { event: 0 };
+    return events;
   }
 
-  function nextLevel() {
-    if (currentLevel < LEVELS.length - 1) {
-      reset(currentLevel + 1);
-      return true;
-    }
-    return false;
-  }
-
-  function updatePulse(dt) {
-    pulseTime += dt;
-    state.pulseTime = pulseTime;
-  }
-
-  reset(0);
-  return { state, reset, checkClick, nextLevel, updatePulse };
+  reset();
+  return { state, reset, step };
 }
