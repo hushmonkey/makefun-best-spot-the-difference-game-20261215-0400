@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Inline Module Test</title>
+</head>
+<body>
+<canvas id="game" width="1024" height="576"></canvas>
+<p id="status"></p>
+<script type="module">
+  console.log('Inline module running...');
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'red';
+  ctx.fillRect(0, 0, 100, 100);
+  document.getElementById('status').textContent = 'Inline module works!';
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Module Test</title>
+</head>
+<body>
+<script type="module">
+  import { CANVAS_WIDTH } from './src/config.js';
+  console.log('Config loaded:', CANVAS_WIDTH);
+  document.body.textContent = 'Config loaded: ' + CANVAS_WIDTH;
+</script>
+</body>
+</html>

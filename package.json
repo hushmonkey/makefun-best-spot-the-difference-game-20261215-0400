@@ -1,0 +1,12 @@
+{
+  "name": "spot-the-difference",
+  "version": "1.0.0",
+  "description": "Spot the Difference game - find differences between two near-identical images",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"No tests\""
+  },
+  "keywords": ["game", "spot-the-difference", "makefun"],
+  "author": "hushmonkey",
+  "license": "MIT"
+}
